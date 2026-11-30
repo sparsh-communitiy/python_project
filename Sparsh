@@ -1,0 +1,209 @@
+
+"""
+PART 1 - Money and Expense Records
+Developer: Sparsh Gupta
+
+Project: SplitSmart - Shared Expense Manager
+
+Objectives:
+O1 - Member management
+O2 - Expense record management
+O3 - Accurate equal and custom expense splitting
+
+Features:
+- Create a new expense group.
+- Validate and register member names.
+- Convert rupees into paise accurately.
+- Format monetary values.
+- Split expenses equally among participants.
+- Support custom expense shares.
+- Create and validate expense records.
+
+All money is stored as whole numbers of paise
+(Rs 1 = 100 paise) to avoid floating-point errors.
+
+This module contains pure functions only.
+No input() or print() statements are used.
+"""
+
+import datetime
+from decimal import Decimal, InvalidOperation
+
+CATEGORIES = ["Food", "Travel", "Utilities", "Entertainment", "Other"]
+MAX_NAME_LEN = 30
+
+
+def new_group():
+    """Return an empty group."""
+    return {"members": [], "expenses": []}
+
+
+def to_paise(text, allow_zero=False):
+    """Convert rupees into integer paise."""
+    cleaned = str(text).strip().replace(",", "")
+
+    if cleaned.lower().startswith("rs"):
+        cleaned = cleaned[2:].strip()
+
+    if not cleaned:
+        raise ValueError("Amount cannot be empty.")
+
+    try:
+        value = Decimal(cleaned)
+    except InvalidOperation:
+        raise ValueError("'%s' is not a valid number." % text)
+
+    if not value.is_finite():
+        raise ValueError("'%s' is not a valid number." % text)
+
+    if value < 0 or (value == 0 and not allow_zero):
+        raise ValueError("Amount must be greater than zero.")
+
+    if value != value.quantize(Decimal("0.01")):
+        raise ValueError("Use at most 2 decimal places (paise).")
+
+    return int(value * 100)
+
+
+def fmt(paise):
+    """Format paise into readable rupee currency."""
+    sign = "-" if paise < 0 else ""
+    whole, frac = divmod(abs(paise), 100)
+
+    return "%sRs %s.%02d" % (
+        sign, format(whole, ","), frac
+    )
+
+
+def clean_name(name):
+    """Clean and validate a member name."""
+    name = " ".join(str(name).split())
+
+    if not name:
+        raise ValueError("Name cannot be empty.")
+
+    if len(name) > MAX_NAME_LEN:
+        raise ValueError(
+            "Name is too long (max %d characters)." % MAX_NAME_LEN
+        )
+
+    return name
+
+
+def add_member(group, name):
+    """Add a unique member to the group."""
+    name = clean_name(name)
+
+    if name.lower() in (m.lower() for m in group["members"]):
+        raise ValueError("'%s' is already in the group." % name)
+
+    group["members"].append(name)
+    return name
+
+
+def split_equal(total, participants):
+    """Split an expense equally with exact paise distribution."""
+    if not participants:
+        raise ValueError(
+            "Choose at least one person to share the expense."
+        )
+
+    base, extra = divmod(total, len(participants))
+
+    return {
+        person: base + (1 if i < extra else 0)
+        for i, person in enumerate(participants)
+    }
+
+
+def split_custom(total, shares):
+    """Validate custom expense shares."""
+    if not shares:
+        raise ValueError(
+            "Choose at least one person to share the expense."
+        )
+
+    added = sum(shares.values())
+
+    if added != total:
+        raise ValueError(
+            "Shares add up to %s but the total is %s "
+            "(difference %s)."
+            % (fmt(added), fmt(total), fmt(abs(total - added)))
+        )
+
+    return dict(shares)
+
+
+def make_expense(description, category, payer, total, split, date=None):
+    """Create an expense record."""
+    return {
+        "date": date or datetime.date.today().isoformat(),
+        "description": " ".join(str(description).split()),
+        "category": category,
+        "payer": payer,
+        "total": total,
+        "split": dict(split),
+    }
+
+
+def check_expense(expense, members):
+    """Validate an expense record and return any problems."""
+    problems = []
+
+    try:
+        if not expense["description"]:
+            problems.append("description is empty")
+
+        if expense["payer"] not in members:
+            problems.append(
+                "payer '%s' is not a member" % expense["payer"]
+            )
+
+        total = expense["total"]
+
+        if (
+            not isinstance(total, int)
+            or isinstance(total, bool)
+            or total <= 0
+        ):
+            problems.append(
+                "total must be a positive whole number of paise"
+            )
+
+        split = expense["split"]
+
+        if not isinstance(split, dict) or not split:
+            problems.append("split is missing")
+        else:
+            for name, share in split.items():
+                if name not in members:
+                    problems.append(
+                        "'%s' in split is not a member" % name
+                    )
+
+                if (
+                    not isinstance(share, int)
+                    or isinstance(share, bool)
+                    or share < 0
+                ):
+                    problems.append(
+                        "share of '%s' is invalid" % name
+                    )
+
+            if not problems and sum(split.values()) != total:
+                problems.append(
+                    "shares do not add up to the total"
+                )
+
+        if expense["category"] not in CATEGORIES:
+            problems.append(
+                "unknown category '%s'" % expense["category"]
+            )
+
+        expense["date"]
+
+    except (KeyError, TypeError):
+        problems.append("expense is missing a field")
+
+    return problems
