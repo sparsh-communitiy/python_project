@@ -1,0 +1,237 @@
+"""PART 4 - Interface layer  (owner: Mayank Singh)
+The ONLY file that uses input() and print().
+
+Run:  python part4_interface.py
+"""
+
+from part1_money import (CATEGORIES, to_paise, fmt, add_member, split_equal,
+                         split_custom, make_expense)
+from part3_reports_storage import (DATA_FILE, format_history, format_balances,
+                                   format_settlement, format_summary,
+                                   demo_group, save_group, load_group,
+                                   export_report)
+
+MAX_TRIES = 3
+
+
+def print_menu():
+    print("\n===== SplitSmart =====")
+    print("1. Add member")
+    print("2. Add expense")
+    print("3. View expense history")
+    print("4. Show balances")
+    print("5. Show settlement plan")
+    print("6. Category summary")
+    print("7. Export text report")
+    print("8. Load demo data")
+    print("0. Save and exit")
+
+
+def ask_valid(prompt, parser, tries=MAX_TRIES):
+    """Ask until parser(text) succeeds. parser raises ValueError on bad input.
+    Returns None after too many failures."""
+    for attempt in range(tries):
+        try:
+            return parser(input(prompt))
+        except ValueError as err:
+            print("  ! " + str(err))
+            if attempt < tries - 1:
+                print("  Please try again.")
+    print("  Too many invalid attempts. Cancelled.")
+    return None
+
+
+def make_pick_one(options):
+    def parse(text):
+        try:
+            n = int(text.strip())
+        except ValueError:
+            raise ValueError("Enter a number from 1 to %d." % len(options))
+        if not 1 <= n <= len(options):
+            raise ValueError("Enter a number from 1 to %d." % len(options))
+        return options[n - 1]
+    return parse
+
+
+def make_pick_many(options):
+    def parse(text):
+        text = text.strip().lower()
+        if text == "all":
+            return list(options)
+        chosen = []
+        for piece in text.split(","):
+            try:
+                n = int(piece.strip())
+            except ValueError:
+                raise ValueError("Enter numbers separated by commas, or 'all'.")
+            if not 1 <= n <= len(options):
+                raise ValueError("Numbers must be between 1 and %d." % len(options))
+            if options[n - 1] not in chosen:
+                chosen.append(options[n - 1])
+        # keep group order so the "extra paisa" rule is predictable
+        return [o for o in options if o in chosen]
+    return parse
+
+
+def parse_yes_no(text):
+    t = text.strip().lower()
+    if t in ("y", "yes"):
+        return True
+    if t in ("n", "no"):
+        return False
+    raise ValueError("Please answer y or n.")
+
+
+def print_list(title, items):
+    print(title)
+    for i, item in enumerate(items, 1):
+        print("  %d. %s" % (i, item))
+
+
+def action_add_member(group):
+    name = ask_valid("Member name: ", lambda t: add_member(group, t))
+    if name:
+        print("Added: " + name)
+        return True
+    return False
+
+
+def _non_empty(text, label):
+    text = " ".join(text.split())
+    if not text:
+        raise ValueError("%s cannot be empty." % label)
+    return text
+
+
+def action_add_expense(group):
+    if len(group["members"]) < 2:
+        print("Add at least 2 members first (option 1).")
+        return False
+    desc = ask_valid("Description (e.g. Groceries): ",
+                     lambda t: _non_empty(t, "Description"))
+    if desc is None:
+        return False
+    print_list("Categories:", CATEGORIES)
+    cat = ask_valid("Category number: ", make_pick_one(CATEGORIES))
+    if cat is None:
+        return False
+    members = group["members"]
+    print_list("Members:", members)
+    payer = ask_valid("Who paid? Enter number: ", make_pick_one(members))
+    if payer is None:
+        return False
+    total = ask_valid("Total amount in Rs (e.g. 850 or 850.50): ", to_paise)
+    if total is None:
+        return False
+    people = ask_valid("Who shared this expense? Numbers separated by commas, or 'all': ",
+                       make_pick_many(members))
+    if people is None:
+        return False
+    kind = ask_valid("Split type - 1 = equal, 2 = custom amounts: ",
+                     make_pick_one([1, 2]))
+    if kind is None:
+        return False
+
+    if kind == 1:
+        split = split_equal(total, people)
+    else:
+        split = None
+        for attempt in range(MAX_TRIES):
+            print("Enter each person's share. Together they must add up to %s." % fmt(total))
+            shares = {}
+            for p in people:
+                value = ask_valid("  Share of %s (Rs): " % p,
+                                  lambda t: to_paise(t, allow_zero=True))
+                if value is None:
+                    return False
+                shares[p] = value
+            try:
+                split = split_custom(total, shares)
+                break
+            except ValueError as err:
+                print("  ! " + str(err) + " Please enter the shares again.")
+        if split is None:
+            print("  Too many invalid attempts. Cancelled.")
+            return False
+
+    expense = make_expense(desc, cat, payer, total, split)
+    group["expenses"].append(expense)
+    print("Recorded: %s - %s paid by %s." % (desc, fmt(total), payer))
+    print("  Split: " + ", ".join("%s %s" % (n, fmt(s)) for n, s in split.items()))
+    return True
+
+
+def action_history(group):
+    print(format_history(group))
+
+
+def action_balances(group):
+    print(format_balances(group))
+
+
+def action_settlement(group):
+    print(format_settlement(group))
+
+
+def action_summary(group):
+    print(format_summary(group))
+
+
+def action_export(group):
+    try:
+        path = export_report(group)
+        print("Report written to " + path)
+    except OSError as err:
+        print("Could not write report: %s" % err)
+
+
+def action_demo(group):
+    if group["members"] or group["expenses"]:
+        answer = ask_valid("This replaces the current group. Continue? (y/n): ", parse_yes_no)
+        if not answer:
+            return False
+    demo = demo_group()
+    group["members"] = demo["members"]
+    group["expenses"] = demo["expenses"]
+    print("Demo data loaded. Try options 3, 4, 5, 6 and 7.")
+    return True
+
+
+def main():
+    group, message = load_group()
+    if message:
+        print(message)
+    actions = {
+        "1": action_add_member, "2": action_add_expense, "3": action_history,
+        "4": action_balances, "5": action_settlement, "6": action_summary,
+        "7": action_export, "8": action_demo,
+    }
+    changes = {"1", "2", "8"}  # options that modify the group
+    while True:
+        print_menu()
+        choice = input("Choose an option (0-8): ").strip()
+        if choice == "0":
+            break
+        action = actions.get(choice)
+        if action is None:
+            print("  ! Please choose a number from 0 to 8.")
+            continue
+        changed = action(group)
+        if choice in changes and changed:
+            try:
+                save_group(group)
+            except OSError as err:
+                print("  ! Could not save: %s" % err)
+    try:
+        save_group(group)
+        print("Saved to %s. Goodbye!" % DATA_FILE)
+    except OSError as err:
+        print("Could not save: %s" % err)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyboardInterrupt, EOFError):
+        print("\nExiting.")
+```[cite: 1]
