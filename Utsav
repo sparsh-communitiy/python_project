@@ -1,0 +1,53 @@
+import random
+import unittest
+from part1_money import new_group, add_member, make_expense, split_equal
+from part2_settlement import (net_balances, settle, apply_transfers,
+                              category_totals, check_group)
+from part3_reports_storage import demo_group
+
+
+class TestBalancesAndSettlement(unittest.TestCase):   # O4, O5
+    def test_demo_balances(self):
+        bal = net_balances(demo_group())
+        self.assertEqual(bal, {"Asha": 41666, "Ben": -60000,
+                               "Chirag": -3333, "Dia": 21667})
+
+    def test_demo_settlement(self):
+        pay = settle(net_balances(demo_group()))
+        self.assertEqual(pay, [("Ben", "Asha", 41666),
+                               ("Ben", "Dia", 18334),
+                               ("Chirag", "Dia", 3333)])
+
+    def test_category_totals(self):
+        t = category_totals(demo_group())
+        self.assertEqual(t["Food"], 120000)
+        self.assertEqual(sum(t.values()), 325000)
+
+    def test_check_group_catches_bad_sum(self):
+        g = demo_group()
+        g["expenses"][0]["total"] += 1
+        self.assertTrue(check_group(g))
+
+    def test_random_groups(self):
+        rng = random.Random(1)
+        for _ in range(1000):
+            n = rng.randint(2, 15)
+            names = ["P%d" % i for i in range(n)]
+            g = new_group()
+            for nm in names:
+                add_member(g, nm)
+            for _ in range(rng.randint(1, 10)):
+                total = rng.randint(1, 500000)
+                people = rng.sample(names, rng.randint(1, n))
+                g["expenses"].append(make_expense(
+                    "x", "Other", rng.choice(names), total,
+                    split_equal(total, people)))
+            bal = net_balances(g)
+            self.assertEqual(sum(bal.values()), 0)
+            pay = settle(bal)
+            self.assertLessEqual(len(pay), n - 1)
+            self.assertTrue(all(v == 0 for v in apply_transfers(bal, pay).values()))
+
+
+if __name__ == "__main__":
+    unittest.main()
